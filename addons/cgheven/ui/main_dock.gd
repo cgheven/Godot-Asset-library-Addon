@@ -786,7 +786,7 @@ func _tab_slugs() -> Array:
 
 # Cache key per (plan is handled by the cache) category/subcat/page/sort/search.
 func _cache_key() -> String:
-	return "%s|%s|%d|%s|%s" % [_category, _subcat, _page, _sort_param, _search_text]
+	return "%s|%s|%d|%s|%s%s" % [_category, _subcat, _page, _sort_param, _search_text, "|free" if _filter_mode == 1 else ""]
 
 # Cache-FIRST: a page seen once renders instantly from disk and never re-fetches
 # (unless `force`, e.g. the manual Refresh, which always pulls from the server).
@@ -802,7 +802,7 @@ func _fetch(force := false) -> void:
 	_set_status(("Searching “%s”…" % _search_text.strip_edges()) if _search_text.strip_edges() != "" else "Loading…", false)
 	# Pass category + subcategory separately: a subcategory filters the `subcategories`
 	# relation, a category filters `categorie` (different Strapi filters).
-	api.fetch_assets(_page, _page_size, _category, _search_text, _sort_param, _subcat, _tab_slugs())
+	api.fetch_assets(_page, _page_size, _category, _search_text, _sort_param, _subcat, _tab_slugs(), _filter_mode == 1)
 
 # _loading + the spinner always change together.
 func _set_loading(on: bool) -> void:
@@ -836,8 +836,8 @@ func _render_assets(assets: Array, meta: Dictionary) -> void:
 	var q := _search_text.strip_edges()
 	var shown := _grid.get_child_count()
 	if shown == 0 and _filter_mode == 1 and _page < _page_count and _auto_skip < 10:
-		# "Free only" filters the page the server sent. When that whole page is locked, don't leave the user
-		# on an empty screen: quietly move on to the next page until something free shows up.
+		# The server sends free assets only, but a page can still hold nothing Godot can import (video, .blend).
+		# Don't leave the user on an empty screen: quietly move on until something shows up.
 		_auto_skip += 1
 		_page += 1
 		_clear_grid()

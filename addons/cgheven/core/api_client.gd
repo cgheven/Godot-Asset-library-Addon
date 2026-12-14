@@ -44,7 +44,7 @@ func _headers() -> PackedStringArray:
 ## page is 1-based. category_slug "" = all. subcat is a SUBcategory slug (e.g. "props")
 ## which lives on the asset's `subcategories[]` relation, NOT `categorie` — so it needs
 ## a different Strapi filter. sort = Strapi sort param.
-func fetch_assets(page: int, page_size: int, category_slug: String, search: String, sort := "createdAt:desc", subcat := "", slugs: Array = []) -> void:
+func fetch_assets(page: int, page_size: int, category_slug: String, search: String, sort := "createdAt:desc", subcat := "", slugs: Array = [], free_only := false) -> void:
 	var base := CghConfig.authed_assets_url() if _session_token != "" else CghConfig.public_assets_url()
 	var q := "?addonSlug=%s&pagination[page]=%d&pagination[pageSize]=%d&populate=*" % [
 		CghConfig.ADDON_SLUG, page, page_size]
@@ -65,6 +65,11 @@ func fetch_assets(page: int, page_size: int, category_slug: String, search: Stri
 		sels = slugs.slice(0, 20)      # keep the $in list short (the query-string parser caps arrays at 20)
 	elif category_slug != "":
 		sels = [category_slug]
+	# "Free only" is filtered by the SERVER, so every page is made of free assets. The server writes its own
+	# condition into filters[$or], so our category branches have to sit under $and or the two get merged.
+	var or_key := "filters[$and][0][$or]" if free_only else "filters[$or]"
+	if free_only:
+		q += "&freeOnly=true"
 	var oi := 0
 	var slug_list: Array = []
 	var name_list: Array = []
@@ -78,15 +83,15 @@ func fetch_assets(page: int, page_size: int, category_slug: String, search: Stri
 	if not slug_list.is_empty():
 		for rel in ["categorie", "subcategories"]:
 			for i in slug_list.size():
-				q += "&filters[$or][%d][%s][Slug][$in][%d]=%s" % [oi, rel, i, str(slug_list[i]).uri_encode()]
+				q += "&%s[%d][%s][Slug][$in][%d]=%s" % [or_key, oi, rel, i, str(slug_list[i]).uri_encode()]
 			oi += 1
 	for nm in name_list:
-		q += "&filters[$or][%d][categorie][Name][$eq]=%s" % [oi, str(nm).uri_encode()]; oi += 1
-		q += "&filters[$or][%d][subcategories][Name][$eq]=%s" % [oi, str(nm).uri_encode()]; oi += 1
+		q += "&%s[%d][categorie][Name][$eq]=%s" % [or_key, oi, str(nm).uri_encode()]; oi += 1
+		q += "&%s[%d][subcategories][Name][$eq]=%s" % [or_key, oi, str(nm).uri_encode()]; oi += 1
 	# Some flipbooks are filed under VFX in the CMS (all of them have "Flipbook" in the title). Without this
 	# the Flipbooks tab and All would miss them, and the VFX category itself is video that Godot can't play.
 	if subcat == "" and slug_list.has("flipbooks"):
-		q += "&filters[$or][%d][Title][$containsi]=flipbook" % oi
+		q += "&%s[%d][Title][$containsi]=flipbook" % [or_key, oi]
 		oi += 1
 	if search.strip_edges() != "":
 		q += "&filters[Title][$containsi]=" + search.strip_edges().uri_encode()
